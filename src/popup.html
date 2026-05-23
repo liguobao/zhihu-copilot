@@ -151,11 +151,38 @@
             border-top: 1px solid #eee;
             padding-top: 12px;
         }
+        .export-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
         .export-section h2 {
             font-size: 14px;
-            margin: 0 0 8px 0;
+            margin: 0;
             color: #444;
             line-height: 1.2;
+        }
+        .clear-export-link {
+            appearance: none;
+            border: none;
+            background: transparent;
+            color: #8590a6;
+            cursor: pointer;
+            font-size: 12px;
+            line-height: 1.2;
+            padding: 2px 0;
+            white-space: nowrap;
+        }
+        .clear-export-link:hover {
+            color: #cf1322;
+            text-decoration: underline;
+        }
+        .clear-export-link:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+            text-decoration: none;
         }
         .export-options {
             display: grid;
@@ -212,11 +239,14 @@
             cursor: pointer;
         }
         .export-count-input {
-            flex: 0 0 52px;
-            width: 52px;
+            flex: 0 0 68px;
+            width: 68px;
             padding: 3px 5px;
             border: 1px solid #ddd;
             border-radius: 4px;
+            font-size: 13px;
+            line-height: 1.2;
+            text-align: center;
         }
         .export-btn {
             background-color: #0084ff;
@@ -257,7 +287,7 @@
             <img src="img/zhihu-logo_48.png" alt="知乎Copilot">
             <div class="header-title">
                 <h1><a href="https://www.zhihu.com" target="_blank" style="text-decoration: none; color: #0084ff;">知乎Copilot</a></h1>
-                <span class="version">v0.3.4</span>
+                <span class="version">v0.3.5</span>
             </div>
         </div>
         <div class="header-actions">
@@ -299,7 +329,10 @@
     </a>
 
     <div class="export-section">
-        <h2>内容导出</h2>
+        <div class="export-header">
+            <h2>内容导出</h2>
+            <button id="clear-export-task" class="clear-export-link" type="button">清理任务</button>
+        </div>
         <div class="export-options">
             <div class="export-option">
                 <input type="radio" id="export-answers-check" name="export-type" value="answers" checked>
@@ -338,9 +371,9 @@
     <div id="export-progress" style="display: none; margin-top: 10px; position: relative;">
         <button id="close-progress" style="display: none; position: absolute; top: -10px; right: -10px; background-color: #ff4d4f; color: white; border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0; z-index: 2;" aria-label="关闭导出状态">×</button>
         <div style="display: flex; align-items: center; width: 100%; gap: 8px;">
-            <div style="flex-grow: 1; position: relative; background-color: #f0f0f0; border-radius: 4px; overflow: hidden; min-height: 26px; display: flex; align-items: center;">
-                <div id="progress-inner" style="background-color: #0084ff; height: 100%; width: 0%; transition: width 0.3s;"></div>
-                <span id="progress-label" style="position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 100%; text-align: center; font-size: 11px; color: #666; pointer-events: none; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none;"></span>
+            <div style="flex-grow: 1; position: relative; background-color: #d9e2ec; border-radius: 4px; overflow: hidden; min-height: 26px; display: flex; align-items: stretch;">
+                <div id="progress-inner" style="background-color: #006edb; height: 26px; width: 0%; transition: width 0.3s;"></div>
+                <span id="progress-label" style="position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 100%; text-align: center; font-size: 11px; font-weight: 600; color: #1f2933; pointer-events: none; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none;"></span>
             </div>
             <button id="stop-export" style="display: none; background-color: #ff4d4f; color: white; border: none; border-radius: 50%; width: 20px; height: 20px; font-size: 12px; line-height: 1; cursor: pointer; padding: 0;">
                 ×

@@ -41,6 +41,14 @@
     MAX_IDLE_ROUNDS: 3
   };
 
+  runtime.EXPORT_FILE_SETTINGS = {
+    IMAGE_FETCH_TIMEOUT_MS: 15000,
+    MESSAGE_RESPONSE_TIMEOUT_MS: 20000,
+    ITEM_PROGRESS_INTERVAL: 10,
+    ZIP_PROGRESS_INTERVAL_PERCENT: 5,
+    YIELD_INTERVAL_MS: 0
+  };
+
   runtime.activeSession = runtime.activeSession || null;
 
   runtime.sleep = function sleep(ms) {

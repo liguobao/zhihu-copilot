@@ -108,6 +108,25 @@
   async function maybeResumeExport() {
     // content script 重新注入后，按持久化状态自动接回上一次未完成的导出。
     const { status, progress } = await exportPersistence.getRuntimeSnapshot();
+    const shouldResumeProcessing =
+      status.status === EXPORT_STATUS.PROCESSING &&
+      Boolean(status.type) &&
+      !runtime.activeSession;
+
+    if (shouldResumeProcessing) {
+      const resumedSession = new ExportSession(
+        status.type,
+        progress.total || progress.current || null,
+        {
+          currentCount: progress.current || 0
+        }
+      );
+
+      runtime.activeSession = resumedSession;
+      await resumedSession.resumeProcessing();
+      return;
+    }
+
     const shouldResume =
       (status.status === EXPORT_STATUS.EXPORTING ||
         status.status === EXPORT_STATUS.REFRESHING) &&

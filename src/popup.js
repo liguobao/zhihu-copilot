@@ -18,6 +18,15 @@ document.addEventListener("DOMContentLoaded", () => {
         PREFERENCES: "zhihu_export_preferences"
     };
 
+    const EXPORT_DATA_STORAGE_KEYS = [
+        "zhihu_ans_list",
+        "zhihu_ans_ids",
+        "zhihu_article_list",
+        "zhihu_article_ids",
+        "zhihu_pin_list",
+        "zhihu_pin_ids"
+    ];
+
     const EXPORT_STATUS = {
         PREPARING: "preparing",
         EXPORTING: "exporting",
@@ -62,6 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
         exportCountCustomMode: document.getElementById("export-count-custom-mode"),
         exportCount: document.getElementById("export-count"),
         startExport: document.getElementById("start-export"),
+        clearExportTask: document.getElementById("clear-export-task"),
         stopExport: document.getElementById("stop-export"),
         closeProgress: document.getElementById("close-progress"),
         exportProgress: document.getElementById("export-progress"),
@@ -91,12 +101,21 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    function clearExportStorage() {
-        return storageRemove([
+    function clearExportStorage(options = {}) {
+        const includeData = Boolean(options.includeData);
+        const keys = [
             EXPORT_STORAGE_KEYS.STATUS,
             EXPORT_STORAGE_KEYS.PROGRESS,
             EXPORT_STORAGE_KEYS.TASK,
             ...LEGACY_EXPORT_STORAGE_KEYS
+        ];
+
+        if (includeData) {
+            keys.push(...EXPORT_DATA_STORAGE_KEYS);
+        }
+
+        return storageRemove([
+            ...new Set(keys)
         ]);
     }
 
@@ -138,7 +157,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const normalized = Math.max(0, Math.min(100, percent || 0));
-        elements.progressLabel.style.color = normalized >= 60 ? "#fff" : "#666";
+        elements.progressLabel.style.color = normalized >= 45 ? "#fff" : "#1f2933";
     }
 
     function setExportButtons(isExporting) {
@@ -299,16 +318,17 @@ document.addEventListener("DOMContentLoaded", () => {
         showCloseProgressButton(false);
     }
 
-    function showExportProcessing(current, total) {
+    function showExportProcessing(current, total, detailMessage = "") {
         const hasTotal = Number.isFinite(total) && total > 0;
         const displayTotal = hasTotal ? total : current;
         const countText = displayTotal
             ? `${current || displayTotal}/${displayTotal}`
             : `${current || 0}`;
+        const detailText = detailMessage || "正在整理并生成导出文件...";
 
         setProgressVisible(true);
         setProgressPercent(100);
-        setProgressText(`已采集 ${countText} 条，正在整理并生成导出文件...`, 100);
+        setProgressText(`已采集 ${countText} 条，${detailText}`, 100);
 
         if (elements.startExport) {
             elements.startExport.disabled = true;
@@ -319,6 +339,19 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         showCloseProgressButton(false);
+    }
+
+    function showExportBuildProgress(request) {
+        const collectedTotal =
+            exportSummary.total || exportSummary.current || request.total || request.current || 0;
+        const collectedCurrent =
+            exportSummary.current || exportSummary.count || collectedTotal || request.current || 0;
+        const detailMessage =
+            typeof request.message === "string" && request.message.length > 0
+                ? request.message
+                : `正在生成导出文件 ${request.current || 0}/${request.total || 0}`;
+
+        showExportProcessing(collectedCurrent, collectedTotal, detailMessage);
     }
 
     function resetProgressUi() {
@@ -623,6 +656,60 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    async function stopAllExportSessions() {
+        const tabs = await chrome.tabs.query({ url: "https://*.zhihu.com/*" });
+        const stopTasks = tabs
+            .filter(tab => tab?.id)
+            .map(tab => sendTabMessage(tab.id, { action: "stopExport" }).catch(error => {
+                console.warn("通知页面停止导出失败，继续清理本地任务:", error);
+            }));
+
+        await Promise.all(stopTasks);
+    }
+
+    async function clearExportTask() {
+        const confirmed = window.confirm(
+            "清理会删除当前导出任务和已采集但尚未下载的数据，确定继续吗？"
+        );
+
+        if (!confirmed) {
+            return;
+        }
+
+        setProgressVisible(true);
+        setProgressPercent(0);
+        setProgressText("正在清理导出任务...");
+        setExportButtons(false);
+        showCloseProgressButton(false);
+
+        if (elements.clearExportTask) {
+            elements.clearExportTask.disabled = true;
+        }
+        if (elements.startExport) {
+            elements.startExport.disabled = true;
+        }
+
+        try {
+            await stopAllExportSessions();
+            await clearExportStorage({ includeData: true });
+            resetExportSummary();
+            setProgressPercent(100);
+            setProgressText("导出任务已清理");
+            showCloseProgressButton(true);
+        } catch (error) {
+            console.error("清理导出任务失败:", error);
+            setProgressText(`清理失败：${error.message || "未知错误"}`);
+            showCloseProgressButton(true);
+        } finally {
+            if (elements.clearExportTask) {
+                elements.clearExportTask.disabled = false;
+            }
+            if (elements.startExport) {
+                elements.startExport.disabled = false;
+            }
+        }
+    }
+
     function handleExportCompleted(fileType) {
         const exportedCount = exportSummary.count || exportSummary.current || 0;
         const countText = formatExportCount(exportedCount, exportSummary.total || 0);
@@ -800,6 +887,12 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    if (elements.clearExportTask) {
+        elements.clearExportTask.addEventListener("click", () => {
+            void clearExportTask();
+        });
+    }
+
     document.querySelectorAll('input[name="export-type"]').forEach(input => {
         input.addEventListener("change", () => {
             void saveExportPreferences();
@@ -845,6 +938,11 @@ document.addEventListener("DOMContentLoaded", () => {
             exportSummary.current = request.current || exportSummary.current || 0;
             exportSummary.total = request.total || exportSummary.total || exportSummary.current;
             showExportProcessing(exportSummary.current, exportSummary.total);
+            return;
+        }
+
+        if (request.action === "exportBuildProgress") {
+            showExportBuildProgress(request);
             return;
         }
 

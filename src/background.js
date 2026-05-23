@@ -830,22 +830,40 @@ function arrayBufferToBase64(buffer) {
   return btoa(binary);
 }
 
+const IMAGE_FETCH_TIMEOUT_MS = 15000;
+
 async function fetchImageAsset(url) {
-  const response = await fetch(url, {
-    credentials: 'omit'
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, IMAGE_FETCH_TIMEOUT_MS);
 
-  if (!response.ok) {
-    throw new Error(`图片抓取失败: HTTP ${response.status}`);
+  try {
+    const response = await fetch(url, {
+      credentials: 'omit',
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      throw new Error(`图片抓取失败: HTTP ${response.status}`);
+    }
+
+    const arrayBuffer = await response.arrayBuffer();
+
+    return {
+      base64Data: arrayBufferToBase64(arrayBuffer),
+      contentType: response.headers.get('content-type') || '',
+      finalUrl: response.url || url
+    };
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new Error('图片抓取超时');
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  const arrayBuffer = await response.arrayBuffer();
-
-  return {
-    base64Data: arrayBufferToBase64(arrayBuffer),
-    contentType: response.headers.get('content-type') || '',
-    finalUrl: response.url || url
-  };
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {

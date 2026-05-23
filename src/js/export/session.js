@@ -35,7 +35,7 @@
       return Number.isFinite(this.maxCount) && this.currentCount >= this.maxCount;
     }
 
-    async initialize() {
+    async loadStoredItems() {
       const storedData = await exportPersistence.loadTypeData(this.type);
       this.items = storedData.items;
       this.itemIds = new Set(storedData.ids.map(String));
@@ -45,7 +45,10 @@
         : Number.isFinite(this.maxCount)
           ? Math.min(targetCount, this.maxCount)
           : targetCount;
+    }
 
+    async initialize() {
+      await this.loadStoredItems();
       await this.persistRuntime(EXPORT_STATUS.EXPORTING);
     }
 
@@ -296,7 +299,20 @@
       );
       await exportPersistence.saveRuntimeStatus(EXPORT_STATUS.PROCESSING, this.type);
       this.notifyProcessing();
-      await fileExporter.exportMarkdown(this.type, this.items);
+
+      try {
+        await fileExporter.exportMarkdown(this.type, this.items, {
+          shouldContinue: () => this.isActive()
+        });
+      } catch (error) {
+        if (error?.isExportCancelled) {
+          await this.handleStopped();
+          return;
+        }
+
+        throw error;
+      }
+
       await exportPersistence.clearTypeData(this.type);
       await exportPersistence.saveRuntimeStatus(EXPORT_STATUS.COMPLETED, this.type);
 
@@ -338,6 +354,20 @@
           return;
         }
 
+        await this.handleCompleted();
+      } catch (error) {
+        await this.handleError(error);
+      } finally {
+        this.active = false;
+        if (runtime.activeSession === this) {
+          runtime.activeSession = null;
+        }
+      }
+    }
+
+    async resumeProcessing() {
+      try {
+        await this.loadStoredItems();
         await this.handleCompleted();
       } catch (error) {
         await this.handleError(error);
