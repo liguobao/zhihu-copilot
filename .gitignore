@@ -2,3 +2,6 @@ src.crx
 src.pem
 src.zip
 *.zip
+.DS_Store
+*.log
+*.tmp
