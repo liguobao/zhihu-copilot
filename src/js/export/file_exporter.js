@@ -14,6 +14,9 @@
   const DEFAULT_FILE_SETTINGS = {
     IMAGE_FETCH_TIMEOUT_MS: 15000,
     MESSAGE_RESPONSE_TIMEOUT_MS: 20000,
+    ZIP_BATCH_THRESHOLD_ITEMS: 1000,
+    ZIP_BATCH_SIZE: 500,
+    BATCH_DOWNLOAD_DELAY_MS: 600,
     ITEM_PROGRESS_INTERVAL: 10,
     ZIP_PROGRESS_INTERVAL_PERCENT: 5,
     YIELD_INTERVAL_MS: 0
@@ -280,7 +283,7 @@
             progressContext.type,
             progressContext.currentItem,
             progressContext.totalItems,
-            `正在处理图片 ${progressContext.currentItem}/${progressContext.totalItems}`
+            `${this.formatBatchPrefix(progressContext.batchIndex, progressContext.batchCount)}正在处理图片 ${progressContext.currentItem}/${progressContext.totalItems}`
           );
         }
 
@@ -316,32 +319,75 @@
       return exportedImages;
     },
 
-    buildExportFileName(type, extension) {
-      const timestamp = createTimestamp();
-      const userId = sanitizeFileName(extractProfileUserIdFromUrl() || "unknown_user");
+    createExportBatches(items) {
+      const totalItems = items.length;
+      const threshold = Number(this.getSetting("ZIP_BATCH_THRESHOLD_ITEMS"));
+      const batchSize = Number(this.getSetting("ZIP_BATCH_SIZE"));
+      const shouldBatch =
+        totalItems > threshold &&
+        Number.isFinite(threshold) &&
+        threshold > 0 &&
+        Number.isFinite(batchSize) &&
+        batchSize > 0;
+      const resolvedBatchSize = shouldBatch ? Math.floor(batchSize) : Math.max(totalItems, 1);
+      const batches = [];
 
-      return `${userId}_${type}_${timestamp}.${extension}`;
+      if (totalItems === 0) {
+        return [{
+          items: [],
+          startIndex: 0,
+          batchIndex: 1,
+          batchCount: 1
+        }];
+      }
+
+      for (let startIndex = 0; startIndex < totalItems; startIndex += resolvedBatchSize) {
+        batches.push({
+          items: items.slice(startIndex, startIndex + resolvedBatchSize),
+          startIndex,
+          batchIndex: batches.length + 1,
+          batchCount: 0
+        });
+      }
+
+      const batchCount = batches.length;
+      batches.forEach(batch => {
+        batch.batchCount = batchCount;
+      });
+
+      return batches;
     },
 
-    async exportMarkdown(type, items, options = {}) {
-      // 每条内容导出为单独 markdown，再整体打 zip，方便后续检索和增量处理。
-      const config = TYPE_CONFIGS[type];
-      const zip = new JSZip();
-      const totalItems = items.length;
+    formatBatchPrefix(batchIndex, batchCount) {
+      return batchCount > 1 ? `第 ${batchIndex}/${batchCount} 个导出包，` : "";
+    },
 
-      this.assertExportActive(options);
-      this.notifyMarkdownProgress(type, 0, totalItems);
+    buildExportFileName(type, extension, options = {}) {
+      const timestamp = options.timestamp || createTimestamp();
+      const userId = sanitizeFileName(extractProfileUserIdFromUrl() || "unknown_user");
+      const batchSuffix =
+        options.batchCount > 1
+          ? `_part-${options.batchIndex}-of-${options.batchCount}`
+          : "";
 
-      for (const [itemIndex, item] of items.entries()) {
+      return `${userId}_${type}_${timestamp}${batchSuffix}.${extension}`;
+    },
+
+    async appendMarkdownItemsToZip(zip, config, type, batch, totalItems, options = {}) {
+      const { batchIndex, batchCount, startIndex } = batch;
+
+      for (const [itemIndex, item] of batch.items.entries()) {
         this.assertExportActive(options);
 
-        const currentItem = itemIndex + 1;
+        const currentItem = startIndex + itemIndex + 1;
         const { title, id, content, url, images } = config.readRecord(item);
         const fileName = `${id}_${sanitizeFileName(title)}.md`;
         const exportedImages = await this.appendImagesToZip(zip, id, images, {
           type,
           currentItem,
           totalItems,
+          batchIndex,
+          batchCount,
           shouldContinue: options.shouldContinue
         });
         const inlineImageIndexes = new Set();
@@ -374,15 +420,43 @@
         zip.file(fileName, lines.join("\n"));
 
         if (this.shouldNotifyItemProgress(currentItem, totalItems)) {
-          this.notifyMarkdownProgress(type, currentItem, totalItems);
+          this.notifyMarkdownProgress(
+            type,
+            currentItem,
+            totalItems,
+            `${this.formatBatchPrefix(batchIndex, batchCount)}正在生成 Markdown ${currentItem}/${totalItems}`
+          );
         }
 
         await this.yieldToBrowser();
       }
+    },
+
+    async exportMarkdownBatch(type, config, batch, totalItems, timestamp, options = {}) {
+      const zip = new JSZip();
+      const { batchIndex, batchCount, startIndex } = batch;
+      const batchPrefix = this.formatBatchPrefix(batchIndex, batchCount);
+
+      this.assertExportActive(options);
+      this.notifyMarkdownProgress(
+        type,
+        startIndex,
+        totalItems,
+        batchCount > 1
+          ? `正在生成第 ${batchIndex}/${batchCount} 个导出包...`
+          : `正在生成 Markdown 0/${totalItems}`
+      );
+
+      await this.appendMarkdownItemsToZip(zip, config, type, batch, totalItems, options);
 
       let lastZipProgress = -1;
       this.assertExportActive(options);
-      this.notifyMarkdownProgress(type, totalItems, totalItems, "正在压缩导出文件 0%");
+      this.notifyMarkdownProgress(
+        type,
+        Math.min(startIndex + batch.items.length, totalItems),
+        totalItems,
+        `${batchPrefix}正在压缩导出文件 0%`
+      );
       const zipBlob = await zip.generateAsync({
         type: "blob",
         streamFiles: true
@@ -397,15 +471,43 @@
         lastZipProgress = percent;
         this.notifyMarkdownProgress(
           type,
+          Math.min(startIndex + batch.items.length, totalItems),
           totalItems,
-          totalItems,
-          `正在压缩导出文件 ${percent}%`
+          `${batchPrefix}正在压缩导出文件 ${percent}%`
         );
       });
 
       this.assertExportActive(options);
-      this.notifyMarkdownProgress(type, totalItems, totalItems, "正在启动浏览器下载...");
-      this.downloadBlob(zipBlob, this.buildExportFileName(type, "zip"));
+      this.notifyMarkdownProgress(
+        type,
+        Math.min(startIndex + batch.items.length, totalItems),
+        totalItems,
+        `${batchPrefix}正在启动浏览器下载...`
+      );
+      this.downloadBlob(zipBlob, this.buildExportFileName(type, "zip", {
+        timestamp,
+        batchIndex,
+        batchCount
+      }));
+    },
+
+    async exportMarkdown(type, items, options = {}) {
+      // 每条内容导出为单独 markdown，再整体打 zip；大量内容会自动分包，降低内存峰值。
+      const config = TYPE_CONFIGS[type];
+      const totalItems = items.length;
+      const batches = this.createExportBatches(items);
+      const timestamp = createTimestamp();
+
+      this.assertExportActive(options);
+      this.notifyMarkdownProgress(type, 0, totalItems);
+
+      for (const batch of batches) {
+        await this.exportMarkdownBatch(type, config, batch, totalItems, timestamp, options);
+
+        if (batch.batchIndex < batch.batchCount) {
+          await sleep(this.getSetting("BATCH_DOWNLOAD_DELAY_MS"));
+        }
+      }
 
       chrome.runtime.sendMessage({
         action: "exportFileCompleted",
