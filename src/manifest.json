@@ -1,6 +1,6 @@
 {
   "name": "知乎Copilot",
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "显示知乎未读消息，导出回答、文章和想法",
   "manifest_version": 3,
   "background": {
@@ -32,16 +32,13 @@
         "js/export/collector.js",
         "js/export/file_exporter.js",
         "js/export/session.js",
-        "js/dump_data.js",
-        "js/mindmap.js"
+        "js/dump_data.js"
       ]
     }
   ],
   "host_permissions": [
     "https://*.zhihu.com/*",
-    "https://*.zhimg.com/*",
-    "http://zc.r2049.cn/*",
-    "https://zc.r2049.cn/*"
+    "https://*.zhimg.com/*"
   ],
   "icons": {
     "16": "img/zhihu-logo_16.png",
