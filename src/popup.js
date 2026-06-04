@@ -51,6 +51,10 @@ document.addEventListener("DOMContentLoaded", () => {
         AGGR: "https://www.zhihu.com/api/v4/creators/analysis/realtime/member/aggr?tab=all"
     };
 
+    const DAILY_STATS_CACHE_KEY = "zhihu_daily_stats";
+    const DAILY_STATS_REFRESH_INTERVAL_MS = 60 * 1000;
+    let dailyStatsTimer = null;
+
     const exportSummary = {
         type: null,
         typeLabel: "",
@@ -1073,46 +1077,52 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     async function fetchZhihuJson(url) {
-        const response = await fetch(url, {
-            credentials: "include",
-            headers: {
-                Accept: "application/json, text/plain, */*",
-                "X-Requested-With": "fetch",
-                "x-zse-93": "101_3_3.0"
+        try {
+            const response = await fetch(url, {
+                credentials: "include",
+                headers: {
+                    Accept: "application/json, text/plain, */*",
+                    "X-Requested-With": "fetch",
+                    "x-zse-93": "101_3_3.0"
+                }
+            });
+            if (!response.ok) {
+                return { ok: false, status: response.status };
             }
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            return { ok: true, data };
+        } catch {
+            return { ok: false };
         }
-        return response.json();
     }
 
     async function loadDailyStats({ silent = false } = {}) {
         if (!silent && elements.statsMeta) {
             elements.statsMeta.textContent = "刷新中...";
         }
-        try {
-            const end = new Date().toISOString().slice(0, 10);
-            const start = end;
-            const [homepageData, dailyData, aggrData] = await Promise.all([
-                fetchZhihuJson(CREATOR_API_URLS.HOME).catch(() => null),
-                fetchZhihuJson(`${CREATOR_API_URLS.DAILY}&start=${start}&end=${end}`).catch(() => null),
-                fetchZhihuJson(`${CREATOR_API_URLS.AGGR}&start=${start}&end=${end}`).catch(() => null)
-            ]);
-            const todaySource = { homepageData, dailyData, aggrData };
-            const read = findTodayMetric(todaySource, "read");
-            const agree = findTodayMetric(todaySource, "agree");
-            const comment = findTodayMetric(todaySource, "comment");
-            const favorite = findTodayMetric(todaySource, "favorite");
-            const stats = { read, agree, comment, favorite, updatedAt: Date.now() };
-            renderDailyStats(stats);
-            if (elements.statsMeta) {
+        const end = new Date().toISOString().slice(0, 10);
+        const start = end;
+        const [homeRes, dailyRes, aggrRes] = await Promise.all([
+            fetchZhihuJson(CREATOR_API_URLS.HOME),
+            fetchZhihuJson(`${CREATOR_API_URLS.DAILY}&start=${start}&end=${end}`),
+            fetchZhihuJson(`${CREATOR_API_URLS.AGGR}&start=${start}&end=${end}`)
+        ]);
+        const homepageData = homeRes.ok ? homeRes.data : null;
+        const dailyData = dailyRes.ok ? dailyRes.data : null;
+        const aggrData = aggrRes.ok ? aggrRes.data : null;
+        const todaySource = { homepageData, dailyData, aggrData };
+        const read = findTodayMetric(todaySource, "read");
+        const agree = findTodayMetric(todaySource, "agree");
+        const comment = findTodayMetric(todaySource, "comment");
+        const favorite = findTodayMetric(todaySource, "favorite");
+        const stats = { read, agree, comment, favorite, updatedAt: Date.now() };
+        await storageSet({ [DAILY_STATS_CACHE_KEY]: stats });
+        renderDailyStats(stats);
+        if (elements.statsMeta) {
+            if (!homeRes.ok && !dailyRes.ok && !aggrRes.ok) {
+                elements.statsMeta.textContent = "请登录知乎后查看创作数据";
+            } else {
                 elements.statsMeta.textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
-            }
-        } catch (error) {
-            console.error("获取每日数据失败:", error);
-            if (!silent && elements.statsMeta) {
-                elements.statsMeta.textContent = "获取失败，请稍后重试";
             }
         }
     }
@@ -1139,82 +1149,23 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    function generateStatsImage() {
-        const stats = {
-            read: elements.metricRead?.textContent || "-",
-            agree: elements.metricAgree?.textContent || "-",
-            comment: elements.metricComment?.textContent || "-",
-            favorite: elements.metricFavorite?.textContent || "-"
-        };
-        if (stats.read === "-" && stats.agree === "-" && stats.comment === "-" && stats.favorite === "-") {
-            alert("暂无数据，请先刷新");
-            return;
+    async function restoreDailyStats() {
+        const result = await storageGet(DAILY_STATS_CACHE_KEY);
+        const stats = result[DAILY_STATS_CACHE_KEY];
+        if (stats) {
+            renderDailyStats(stats);
+        } else if (elements.statsMeta) {
+            elements.statsMeta.textContent = "加载中…";
         }
+    }
 
-        const canvas = document.createElement("canvas");
-        canvas.width = 1280;
-        canvas.height = 800;
-        const ctx = canvas.getContext("2d");
-
-        // 白色背景（无 alpha）
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, 1280, 800);
-
-        // 标题
-        ctx.fillStyle = "#1a1a1a";
-        ctx.font = "bold 52px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("知乎创作日报", 640, 140);
-
-        // 日期
-        ctx.fillStyle = "#888888";
-        ctx.font = "24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-        ctx.fillText(new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), 640, 190);
-
-        // 数据卡片
-        const metrics = [
-            { label: "阅读", value: stats.read, color: "#0084ff", bg: "#f0f7ff" },
-            { label: "赞同", value: stats.agree, color: "#52c41a", bg: "#f6ffed" },
-            { label: "评论", value: stats.comment, color: "#faad14", bg: "#fffbe6" },
-            { label: "收藏", value: stats.favorite, color: "#f5222d", bg: "#fff1f0" }
-        ];
-
-        const cardWidth = 240;
-        const gap = 32;
-        const startX = (1280 - (cardWidth * 4 + gap * 3)) / 2;
-
-        metrics.forEach((m, i) => {
-            const x = startX + i * (cardWidth + gap);
-            const y = 280;
-
-            // 卡片背景
-            ctx.fillStyle = m.bg;
-            ctx.fillRect(x, y, cardWidth, 280);
-
-            // 顶部色条
-            ctx.fillStyle = m.color;
-            ctx.fillRect(x, y, cardWidth, 6);
-
-            // 标签
-            ctx.fillStyle = "#666666";
-            ctx.font = "24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            ctx.textAlign = "center";
-            ctx.fillText(m.label, x + cardWidth / 2, y + 80);
-
-            // 数值
-            ctx.fillStyle = "#1a1a1a";
-            ctx.font = "bold 64px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-            ctx.fillText(m.value, x + cardWidth / 2, y + 170);
-        });
-
-        // 底部信息
-        ctx.fillStyle = "#cccccc";
-        ctx.font = "18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("generated by 知乎Copilot", 640, 740);
-
-        const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
-        chrome.tabs.create({ url: dataUrl });
+    function startDailyStatsTimer() {
+        if (dailyStatsTimer) {
+            clearInterval(dailyStatsTimer);
+        }
+        dailyStatsTimer = setInterval(() => {
+            void loadDailyStats({ silent: true });
+        }, DAILY_STATS_REFRESH_INTERVAL_MS);
     }
 
     async function initializePopup() {
@@ -1222,6 +1173,9 @@ document.addEventListener("DOMContentLoaded", () => {
         await restoreExportPreferences();
         updateExportCountInputState();
         await restoreExportStatus();
+        await restoreDailyStats();
+        await loadDailyStats({ silent: true });
+        startDailyStatsTimer();
     }
 
     void initializePopup();
