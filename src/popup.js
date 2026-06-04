@@ -74,6 +74,7 @@ document.addEventListener("DOMContentLoaded", () => {
         voteCount: document.getElementById("vote-count"),
         notificationEntry: document.getElementById("go-to-inbox"),
         refreshButton: document.getElementById("refresh-messages"),
+        openOptions: document.getElementById("open-options"),
         writeArticle: document.getElementById("write-article"),
         creatorCenter: document.getElementById("creator-center"),
         milestone: document.getElementById("milestone"),
@@ -866,8 +867,16 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (elements.refreshButton) {
-        elements.refreshButton.addEventListener("click", () => {
+        elements.refreshButton.addEventListener("click", (event) => {
+            event.preventDefault();
             openTab(ZHIHU_URLS.HOME);
+        });
+    }
+
+    if (elements.openOptions) {
+        elements.openOptions.addEventListener("click", (event) => {
+            event.preventDefault();
+            chrome.runtime.openOptionsPage();
         });
     }
 

@@ -58,25 +58,24 @@
             gap: 8px;
             flex: 0 0 auto;
         }
-        .settings-link {
+        .version-link {
+            font-size: 12px;
+            color: #999;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .version-link:hover {
+            color: #0084ff;
+            text-decoration: underline;
+        }
+        .refresh-link {
             font-size: 13px;
             color: #0084ff;
             text-decoration: none;
+            font-weight: 600;
         }
-        .settings-link:hover {
+        .refresh-link:hover {
             text-decoration: underline;
-        }
-        .refresh-btn {
-            background-color: #0084ff;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            padding: 5px 9px;
-            font-size: 12px;
-            cursor: pointer;
-        }
-        .refresh-btn:hover {
-            background-color: #0077e6;
         }
         .menu-item {
             display: block;
@@ -371,12 +370,11 @@
             <img src="img/zhihu-logo_48.png" alt="知乎Copilot">
             <div class="header-title">
                 <h1><a href="https://www.zhihu.com" target="_blank" style="text-decoration: none; color: #0084ff;">知乎Copilot</a></h1>
-                <span class="version">v0.4.1</span>
+                <a href="#" id="open-options" class="version-link">v0.4.1</a>
             </div>
         </div>
         <div class="header-actions">
-            <a href="options.html" target="_blank" class="settings-link">设置</a>
-            <button id="refresh-messages" class="refresh-btn">打开知乎</button>
+            <a href="#" id="refresh-messages" class="refresh-link">知乎</a>
         </div>
     </div>
     
