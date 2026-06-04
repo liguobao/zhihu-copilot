@@ -7,8 +7,8 @@
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
             width: 300px;
-            height: 480px;
-            padding: 10px;
+            min-height: 480px;
+            padding: 12px;
             margin: 0;
             box-sizing: border-box;
             overflow-x: hidden;
@@ -265,19 +265,102 @@
             display: flex;
             align-items: center;
             flex-wrap: nowrap;
-            gap: 10px;
-            margin-top: 6px;
-            font-size: 11px;
+            gap: 6px;
+            margin-top: 4px;
+            font-size: 10px;
             color: #666;
             white-space: nowrap;
+            overflow: hidden;
         }
         .notification-details > div {
-            padding: 2px 0;
+            padding: 0;
             flex: 0 0 auto;
+            white-space: nowrap;
         }
         .notification-details span {
             color: #0084ff;
             font-weight: bold;
+        }
+
+        .link-bar {
+            display: flex;
+            gap: 6px;
+            margin: 8px 0;
+            flex-wrap: wrap;
+        }
+        .link-bar a {
+            font-size: 12px;
+            color: #0084ff;
+            text-decoration: none;
+            padding: 4px 8px;
+            background: #f0f7ff;
+            border-radius: 4px;
+            transition: background 0.2s;
+            flex: 1;
+            text-align: center;
+            white-space: nowrap;
+        }
+        .link-bar a:hover {
+            background: #dbebff;
+            text-decoration: underline;
+        }
+
+        .daily-stats {
+            margin: 8px 0;
+            padding: 10px;
+            background: #fafafa;
+            border-radius: 8px;
+            border: 1px solid #eee;
+        }
+        .stats-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .stats-head h2 {
+            font-size: 14px;
+            margin: 0;
+            color: #333;
+        }
+        .stats-actions button {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 14px;
+            padding: 2px 4px;
+            line-height: 1;
+        }
+        .metric-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        .metric-item {
+            background: #fff;
+            border-radius: 6px;
+            padding: 10px 6px;
+            text-align: center;
+            border: 1px solid #eee;
+        }
+        .metric-label {
+            display: block;
+            font-size: 12px;
+            color: #888;
+            margin-bottom: 4px;
+        }
+        .metric-value {
+            display: block;
+            font-size: 20px;
+            color: #333;
+            font-weight: 700;
+            line-height: 1.2;
+        }
+        .stats-meta {
+            font-size: 11px;
+            color: #aaa;
+            margin: 8px 0 0;
+            text-align: center;
         }
     </style>
 </head>
@@ -287,7 +370,7 @@
             <img src="img/zhihu-logo_48.png" alt="知乎Copilot">
             <div class="header-title">
                 <h1><a href="https://www.zhihu.com" target="_blank" style="text-decoration: none; color: #0084ff;">知乎Copilot</a></h1>
-                <span class="version">v0.3.8</span>
+                <span class="version">v0.4.0</span>
             </div>
         </div>
         <div class="header-actions">
@@ -305,28 +388,45 @@
             您有 <span class="notification-count" id="unread-count">0</span> 条未读消息
         </div>
         <div class="notification-details">
-            <div id="default-msg" style="display: none;">
-                一般消息: <span id="default-count">0</span> 条
-            </div>
-            <div id="follow-msg" style="display: none;">
-                关注消息: <span id="follow-count">0</span> 条
-            </div>
-            <div id="vote-msg" style="display: none;">
-                赞同消息: <span id="vote-count">0</span> 条
-            </div>
+            <div id="default-msg" style="display: none;">一般:<span id="default-count">0</span></div>
+            <div id="follow-msg" style="display: none;">关注:<span id="follow-count">0</span></div>
+            <div id="vote-msg" style="display: none;">赞同:<span id="vote-count">0</span></div>
         </div>
     </button>
     
-    <a href="https://zhuanlan.zhihu.com/write" class="menu-item" id="write-article">
-        <i>✍️</i> 开始写专栏
-    </a>
-    
-    <a href="https://www.zhihu.com/creator" class="menu-item" id="creator-center">
-        <i>🎯</i> 创作中心
-    </a>
-    <a href="https://www.zhihu.com/appview/creator/milestone" class="menu-item" id="milestone">
-        <i>🏆</i> 里程碑
-    </a>
+    <div class="link-bar">
+        <a href="https://zhuanlan.zhihu.com/write" id="write-article">✍️ 写专栏</a>
+        <a href="https://www.zhihu.com/creator" id="creator-center">🎯 创作中心</a>
+        <a href="https://www.zhihu.com/appview/creator/milestone" id="milestone">🏆 里程碑</a>
+    </div>
+
+    <section class="daily-stats">
+        <div class="stats-head">
+            <h2>今日概览</h2>
+            <div class="stats-actions">
+                <button id="refresh-stats" type="button" title="刷新">↻</button>
+            </div>
+        </div>
+        <div class="metric-grid">
+            <div class="metric-item">
+                <span class="metric-label">阅读</span>
+                <strong id="metric-read" class="metric-value">-</strong>
+            </div>
+            <div class="metric-item">
+                <span class="metric-label">赞同</span>
+                <strong id="metric-agree" class="metric-value">-</strong>
+            </div>
+            <div class="metric-item">
+                <span class="metric-label">评论</span>
+                <strong id="metric-comment" class="metric-value">-</strong>
+            </div>
+            <div class="metric-item">
+                <span class="metric-label">收藏</span>
+                <strong id="metric-favorite" class="metric-value">-</strong>
+            </div>
+        </div>
+        <p id="stats-meta" class="stats-meta">点击刷新获取数据</p>
+    </section>
 
     <div class="export-section">
         <div class="export-header">

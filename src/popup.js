@@ -45,6 +45,12 @@ document.addEventListener("DOMContentLoaded", () => {
         MILESTONE: "https://www.zhihu.com/appview/creator/milestone"
     };
 
+    const CREATOR_API_URLS = {
+        HOME: "https://www.zhihu.com/api/v4/creators/homepage",
+        DAILY: "https://www.zhihu.com/api/v4/creators/analysis/realtime/member/daily?tab=all",
+        AGGR: "https://www.zhihu.com/api/v4/creators/analysis/realtime/member/aggr?tab=all"
+    };
+
     const exportSummary = {
         type: null,
         typeLabel: "",
@@ -76,7 +82,14 @@ document.addEventListener("DOMContentLoaded", () => {
         closeProgress: document.getElementById("close-progress"),
         exportProgress: document.getElementById("export-progress"),
         progressInner: document.getElementById("progress-inner"),
-        progressLabel: document.getElementById("progress-label")
+        progressLabel: document.getElementById("progress-label"),
+        metricRead: document.getElementById("metric-read"),
+        metricAgree: document.getElementById("metric-agree"),
+        metricComment: document.getElementById("metric-comment"),
+        metricFavorite: document.getElementById("metric-favorite"),
+        statsMeta: document.getElementById("stats-meta"),
+        refreshStats: document.getElementById("refresh-stats"),
+        generateImage: document.getElementById("generate-image")
     };
 
     function sleep(ms) {
@@ -928,6 +941,12 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    if (elements.refreshStats) {
+        elements.refreshStats.addEventListener("click", () => {
+            void loadDailyStats();
+        });
+    }
+
     chrome.runtime.onMessage.addListener(request => {
         if (request.action === "updateProgress") {
             updateProgressBar(request.current || 0, request.total || 0);
@@ -979,6 +998,224 @@ document.addEventListener("DOMContentLoaded", () => {
             }, 1500);
         }
     });
+
+    function formatMetricValue(value) {
+        if (value === null || value === undefined || value === "") {
+            return "-";
+        }
+        const number = Number(value);
+        if (!Number.isFinite(number)) {
+            return String(value);
+        }
+        return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(number);
+    }
+
+    function findMetricValue(data, fields) {
+        if (!data || typeof data !== "object") {
+            return null;
+        }
+        for (const field of fields) {
+            if (field in data && data[field] !== null && data[field] !== undefined) {
+                const num = Number(data[field]);
+                return Number.isFinite(num) ? num : 0;
+            }
+        }
+        return null;
+    }
+
+    function findFirstMetric(payloads, fields) {
+        for (const payload of payloads) {
+            if (!payload) {
+                continue;
+            }
+            const value = findMetricValue(payload, fields);
+            if (value !== null) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    function findTodayDatedMetric(dailyData, fields) {
+        if (!dailyData || !Array.isArray(dailyData.data)) {
+            return null;
+        }
+        const todayStr = new Date().toISOString().slice(0, 10);
+        for (const item of dailyData.data) {
+            const date = item?.date || item?.day || item?.stat_date || item?.time;
+            if (String(date).startsWith(todayStr)) {
+                const value = findMetricValue(item, fields);
+                if (value !== null) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    function findTodayMetric({ homepageData, dailyData, aggrData }, metric) {
+        const fieldsMap = {
+            read: ["today_read_count", "read_count", "reads", "view_count", "views_count", "pv", "show"],
+            agree: ["today_upvoted_count", "today_incr_upvoted_count", "new_upvote", "incr_upvote_num", "upvote", "voteup_count", "agree_count"],
+            comment: ["today_comment_count", "today_comment_num", "today_comments_count", "comment", "comment_count", "comments_count"],
+            favorite: ["today_favorite_count", "today_favorites_count", "today_collect_count", "collect", "favorite_count", "favorites_count", "collect_count"]
+        };
+        const fields = fieldsMap[metric] || [];
+        const explicit = findFirstMetric([homepageData, dailyData, aggrData], fields);
+        if (explicit !== null) {
+            return explicit;
+        }
+        const aggrToday = findMetricValue(aggrData?.today, fields);
+        if (aggrToday !== null) {
+            return aggrToday;
+        }
+        return findTodayDatedMetric(dailyData, fields) ?? 0;
+    }
+
+    async function fetchZhihuJson(url) {
+        const response = await fetch(url, {
+            credentials: "include",
+            headers: {
+                Accept: "application/json, text/plain, */*",
+                "X-Requested-With": "fetch",
+                "x-zse-93": "101_3_3.0"
+            }
+        });
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        return response.json();
+    }
+
+    async function loadDailyStats({ silent = false } = {}) {
+        if (!silent && elements.statsMeta) {
+            elements.statsMeta.textContent = "刷新中...";
+        }
+        try {
+            const end = new Date().toISOString().slice(0, 10);
+            const start = end;
+            const [homepageData, dailyData, aggrData] = await Promise.all([
+                fetchZhihuJson(CREATOR_API_URLS.HOME).catch(() => null),
+                fetchZhihuJson(`${CREATOR_API_URLS.DAILY}&start=${start}&end=${end}`).catch(() => null),
+                fetchZhihuJson(`${CREATOR_API_URLS.AGGR}&start=${start}&end=${end}`).catch(() => null)
+            ]);
+            const todaySource = { homepageData, dailyData, aggrData };
+            const read = findTodayMetric(todaySource, "read");
+            const agree = findTodayMetric(todaySource, "agree");
+            const comment = findTodayMetric(todaySource, "comment");
+            const favorite = findTodayMetric(todaySource, "favorite");
+            const stats = { read, agree, comment, favorite, updatedAt: Date.now() };
+            renderDailyStats(stats);
+            if (elements.statsMeta) {
+                elements.statsMeta.textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
+            }
+        } catch (error) {
+            console.error("获取每日数据失败:", error);
+            if (!silent && elements.statsMeta) {
+                elements.statsMeta.textContent = "获取失败，请稍后重试";
+            }
+        }
+    }
+
+    function renderDailyStats(stats) {
+        if (!stats) {
+            return;
+        }
+        if (elements.metricRead) {
+            elements.metricRead.textContent = formatMetricValue(stats.read);
+        }
+        if (elements.metricAgree) {
+            elements.metricAgree.textContent = formatMetricValue(stats.agree);
+        }
+        if (elements.metricComment) {
+            elements.metricComment.textContent = formatMetricValue(stats.comment);
+        }
+        if (elements.metricFavorite) {
+            elements.metricFavorite.textContent = formatMetricValue(stats.favorite);
+        }
+        if (elements.statsMeta && stats.updatedAt) {
+            const timeStr = new Date(stats.updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+            elements.statsMeta.textContent = `更新于 ${timeStr}`;
+        }
+    }
+
+    function generateStatsImage() {
+        const stats = {
+            read: elements.metricRead?.textContent || "-",
+            agree: elements.metricAgree?.textContent || "-",
+            comment: elements.metricComment?.textContent || "-",
+            favorite: elements.metricFavorite?.textContent || "-"
+        };
+        if (stats.read === "-" && stats.agree === "-" && stats.comment === "-" && stats.favorite === "-") {
+            alert("暂无数据，请先刷新");
+            return;
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 1280;
+        canvas.height = 800;
+        const ctx = canvas.getContext("2d");
+
+        // 白色背景（无 alpha）
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, 1280, 800);
+
+        // 标题
+        ctx.fillStyle = "#1a1a1a";
+        ctx.font = "bold 52px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("知乎创作日报", 640, 140);
+
+        // 日期
+        ctx.fillStyle = "#888888";
+        ctx.font = "24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.fillText(new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }), 640, 190);
+
+        // 数据卡片
+        const metrics = [
+            { label: "阅读", value: stats.read, color: "#0084ff", bg: "#f0f7ff" },
+            { label: "赞同", value: stats.agree, color: "#52c41a", bg: "#f6ffed" },
+            { label: "评论", value: stats.comment, color: "#faad14", bg: "#fffbe6" },
+            { label: "收藏", value: stats.favorite, color: "#f5222d", bg: "#fff1f0" }
+        ];
+
+        const cardWidth = 240;
+        const gap = 32;
+        const startX = (1280 - (cardWidth * 4 + gap * 3)) / 2;
+
+        metrics.forEach((m, i) => {
+            const x = startX + i * (cardWidth + gap);
+            const y = 280;
+
+            // 卡片背景
+            ctx.fillStyle = m.bg;
+            ctx.fillRect(x, y, cardWidth, 280);
+
+            // 顶部色条
+            ctx.fillStyle = m.color;
+            ctx.fillRect(x, y, cardWidth, 6);
+
+            // 标签
+            ctx.fillStyle = "#666666";
+            ctx.font = "24px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText(m.label, x + cardWidth / 2, y + 80);
+
+            // 数值
+            ctx.fillStyle = "#1a1a1a";
+            ctx.font = "bold 64px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+            ctx.fillText(m.value, x + cardWidth / 2, y + 170);
+        });
+
+        // 底部信息
+        ctx.fillStyle = "#cccccc";
+        ctx.font = "18px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("generated by 知乎Copilot", 640, 740);
+
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
+        chrome.tabs.create({ url: dataUrl });
+    }
 
     async function initializePopup() {
         updateMessageCount();
