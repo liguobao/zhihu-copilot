@@ -1030,7 +1030,9 @@ document.addEventListener("DOMContentLoaded", () => {
         for (const field of fields) {
             if (field in data && data[field] !== null && data[field] !== undefined) {
                 const num = Number(data[field]);
-                return Number.isFinite(num) ? num : 0;
+                if (Number.isFinite(num)) {
+                    return num;
+                }
             }
         }
         return null;
@@ -1050,11 +1052,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function findTodayDatedMetric(dailyData, fields) {
-        if (!dailyData || !Array.isArray(dailyData.data)) {
+        const dailyItems = Array.isArray(dailyData)
+            ? dailyData
+            : dailyData?.data;
+        if (!Array.isArray(dailyItems)) {
             return null;
         }
-        const todayStr = new Date().toISOString().slice(0, 10);
-        for (const item of dailyData.data) {
+        const todayStr = formatLocalDate();
+        for (const item of dailyItems) {
             const date = item?.date || item?.day || item?.stat_date || item?.time;
             if (String(date).startsWith(todayStr)) {
                 const value = findMetricValue(item, fields);
@@ -1066,6 +1071,13 @@ document.addEventListener("DOMContentLoaded", () => {
         return null;
     }
 
+    function formatLocalDate(date = new Date()) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+
     function findTodayMetric({ homepageData, dailyData, aggrData }, metric) {
         const fieldsMap = {
             read: ["today_read_count", "read_count", "reads", "view_count", "views_count", "pv", "show"],
@@ -1074,15 +1086,20 @@ document.addEventListener("DOMContentLoaded", () => {
             favorite: ["today_favorite_count", "today_favorites_count", "today_collect_count", "collect", "favorite_count", "favorites_count", "collect_count"]
         };
         const fields = fieldsMap[metric] || [];
-        const explicit = findFirstMetric([homepageData, dailyData, aggrData], fields);
-        if (explicit !== null) {
-            return explicit;
-        }
         const aggrToday = findMetricValue(aggrData?.today, fields);
         if (aggrToday !== null) {
             return aggrToday;
         }
-        return findTodayDatedMetric(dailyData, fields) ?? 0;
+        const dailyToday = findTodayDatedMetric(dailyData, fields);
+        if (dailyToday !== null) {
+            return dailyToday;
+        }
+        const explicit = findFirstMetric([
+            homepageData?.realtime_card,
+            homepageData?.realtime_card?.data,
+            aggrData
+        ], fields);
+        return explicit;
     }
 
     async function fetchZhihuJson(url) {
@@ -1090,9 +1107,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const response = await fetch(url, {
                 credentials: "include",
                 headers: {
-                    Accept: "application/json, text/plain, */*",
-                    "X-Requested-With": "fetch",
-                    "x-zse-93": "101_3_3.0"
+                    Accept: "application/json"
                 }
             });
             if (!response.ok) {
@@ -1109,7 +1124,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!silent && elements.statsMeta) {
             elements.statsMeta.textContent = "刷新中...";
         }
-        const end = new Date().toISOString().slice(0, 10);
+        const end = formatLocalDate();
         const start = end;
         const [homeRes, dailyRes, aggrRes] = await Promise.all([
             fetchZhihuJson(CREATOR_API_URLS.HOME),
@@ -1119,20 +1134,28 @@ document.addEventListener("DOMContentLoaded", () => {
         const homepageData = homeRes.ok ? homeRes.data : null;
         const dailyData = dailyRes.ok ? dailyRes.data : null;
         const aggrData = aggrRes.ok ? aggrRes.data : null;
+        if (!homepageData && !dailyData && !aggrData) {
+            if (elements.statsMeta) {
+                elements.statsMeta.textContent = "请登录知乎后查看创作数据";
+            }
+            return;
+        }
         const todaySource = { homepageData, dailyData, aggrData };
         const read = findTodayMetric(todaySource, "read");
         const agree = findTodayMetric(todaySource, "agree");
         const comment = findTodayMetric(todaySource, "comment");
         const favorite = findTodayMetric(todaySource, "favorite");
+        if ([read, agree, comment, favorite].every(value => value === null)) {
+            if (elements.statsMeta) {
+                elements.statsMeta.textContent = "暂时无法读取创作数据";
+            }
+            return;
+        }
         const stats = { read, agree, comment, favorite, updatedAt: Date.now() };
         await storageSet({ [DAILY_STATS_CACHE_KEY]: stats });
         renderDailyStats(stats);
         if (elements.statsMeta) {
-            if (!homeRes.ok && !dailyRes.ok && !aggrRes.ok) {
-                elements.statsMeta.textContent = "请登录知乎后查看创作数据";
-            } else {
-                elements.statsMeta.textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
-            }
+            elements.statsMeta.textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`;
         }
     }
 

@@ -160,8 +160,7 @@ function getInboxCount(onSuccess, onError) {
   fetch('https://www.zhihu.com/api/v4/me?include=ad_type,available_message_types,default_notifications_count,follow_notifications_count,vote_thank_notifications_count,messages_count', {
     credentials: 'include',
     headers: {
-      'Accept': 'application/json',
-      'X-Requested-With': 'XMLHttpRequest'
+      'Accept': 'application/json'
     }
   })
   .then(response => {
@@ -171,6 +170,8 @@ function getInboxCount(onSuccess, onError) {
     return response.json();
   })
   .then(data => {
+    chrome.storage.local.set({ requestFailureCount: 0 });
+
     // 更新消息数组
     responseArray[0] = data.default_notifications_count || 0;
     responseArray[1] = data.follow_notifications_count || 0;
@@ -185,7 +186,7 @@ function getInboxCount(onSuccess, onError) {
     fillLocalStorage();
   })
   .catch(error => {
-    console.error('Fetch error:', error);
+    console.warn('消息计数请求失败:', error?.message || error);
     handleError();
   });
 
